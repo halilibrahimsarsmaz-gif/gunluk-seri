@@ -98,7 +98,7 @@ final class Renderer {
         float gap = w * 0.034f;
         float deco = labelH + gap + ornH + gap * 1.1f + gap * 1.1f + ornH + gap + refH;
         float budget = regionBottom - regionTop;
-        float size = w * 0.058f;
+        float size = w * 0.062f;
         StaticLayout lay;
         while (true) {
             body.setTextSize(size);

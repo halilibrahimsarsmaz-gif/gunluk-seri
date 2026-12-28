@@ -69,6 +69,7 @@ jobs:
             adb install -r -g AyetVakti-test.apk
             adb shell settings put system time_12_24 24
             adb shell cmd alarm set-timezone Europe/Istanbul || true
+            adb shell locksettings set-disabled false || true
             adb shell am start -n com.halil.ayetvakti/.MainActivity
             sleep 25
             adb exec-out screencap -p > shot1.png
