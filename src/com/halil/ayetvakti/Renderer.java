@@ -55,7 +55,7 @@ final class Renderer {
 
         drawPattern(cv, w, h, cy, t[4], light);
         if (info != null) {
-            float mx = w * 0.055f, r = w * 0.04f;
+            float mx = w * 0.078f, r = w * 0.04f;
             Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
             bg.setColor(light ? 0x78FFFFFF : 0x52000000);
             cv.drawRoundRect(mx, cardTop, w - mx, cardBottom, r, r, bg);
@@ -70,7 +70,7 @@ final class Renderer {
         if (mockClock) drawMockClock(cv, w, h, cardTop, t, info);
 
         // Yazı ayarları
-        float margin = w * 0.09f;
+        float margin = w * 0.105f;
         int tw = (int) (w - 2 * margin);
 
         TextPaint label = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -172,7 +172,7 @@ final class Renderer {
      */
     private static float drawInfoCard(Canvas cv, int w, int h, float top, int[] t, boolean light,
                                       Data.Now n, boolean measureOnly) {
-        float mx = w * 0.055f, padX = w * 0.036f, padY = w * 0.026f;
+        float mx = w * 0.078f, padX = w * 0.030f, padY = w * 0.026f;
         float inL = mx + padX, inR = w - mx - padX;
 
         TextPaint deg = tp(t[3], w * 0.052f, "sans-serif-light", Paint.Align.LEFT);
