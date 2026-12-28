@@ -22,25 +22,49 @@ final class Engine {
     private Engine() {}
 
     static final String ACTION_TICK = "com.halil.ayetvakti.TICK";
-    private static int[] order;
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("ayet", Context.MODE_PRIVATE); }
     static boolean isActive(Context c) { return prefs(c).getBoolean("active", false); }
     static int theme(Context c) { return prefs(c).getInt("theme", 0); }
 
-    /** Ayetler karışık bir sırayla döner; her saat bir sonrakine geçilir, liste bitmeden tekrar etmez. */
-    private static synchronized int[] order() {
-        if (order == null) {
-            int n = AyetData.ALL.length;
-            order = new int[n];
-            for (int i = 0; i < n; i++) order[i] = i;
-            Random r = new Random(1453);
-            for (int i = n - 1; i > 0; i--) {
-                int j = r.nextInt(i + 1);
-                int tmp = order[i]; order[i] = order[j]; order[j] = tmp;
-            }
+    /** Her liste karışık ama sabit bir sırayla döner; liste bitmeden aynı yazı tekrar gelmez. */
+    private static int[] shuffled(int n, int seed) {
+        int[] o = new int[n];
+        for (int i = 0; i < n; i++) o[i] = i;
+        Random r = new Random(seed);
+        for (int i = n - 1; i > 0; i--) {
+            int j = r.nextInt(i + 1);
+            int tmp = o[i]; o[i] = o[j]; o[j] = tmp;
         }
-        return order;
+        return o;
+    }
+
+    private static final int[] AYET_ORDER = shuffled(AyetData.ALL.length, 1453);
+    private static final int[] SIYER_ORDER = shuffled(SiyerData.SIYER.length, 571);
+    private static final int[] SAHABE_ORDER = shuffled(SiyerData.SAHABE.length, 622);
+
+    /** İçerik seçimi: 0 karışık (3 yazıdan 2'si ayet), 1 yalnız ayet, 2 siyer ve sahabe */
+    static int mix(Context c) { return prefs(c).getInt("mix", 0); }
+
+    /** Yazının başladığı yükseklik (ekranın binde kaçı). Saatin altına göre ayarlanır. */
+    static final int TOP_DEF = 180, TOP_MIN = 60, TOP_MAX = 420, TOP_STEP = 15;
+    static int top(Context c) { return prefs(c).getInt("top", TOP_DEF); }
+
+    private static AyetData.Ayet pick(int kind, int k) {
+        AyetData.Ayet[] src = kind == 0 ? AyetData.ALL : kind == 1 ? SiyerData.SIYER : SiyerData.SAHABE;
+        int[] o = kind == 0 ? AYET_ORDER : kind == 1 ? SIYER_ORDER : SAHABE_ORDER;
+        AyetData.Ayet a = src[o[Math.floorMod(k, src.length)]];
+        a.kind = kind;
+        return a;
+    }
+
+    static AyetData.Ayet item(int mix, int pos) {
+        if (mix == 1) return pick(0, pos);
+        if (mix == 2) return pick(1 + Math.floorMod(pos, 2), Math.floorDiv(pos, 2));
+        int q = Math.floorDiv(pos, 6), r = Math.floorMod(pos, 6); // ayet, ayet, siyer, ayet, ayet, sahabe
+        if (r == 2) return pick(1, q);
+        if (r == 5) return pick(2, q);
+        return pick(0, q * 4 + (r < 2 ? r : r - 1));
     }
 
     static boolean onScreen(Context c) { return prefs(c).getBoolean("onScreen", true); }
@@ -49,16 +73,13 @@ final class Engine {
     /** Kilit ekranı açıldığında ekranın kaç saniye açık kalacağı (0 = telefonun kendi ayarı). */
     static int keepSeconds(Context c) { return prefs(c).getInt("keepSec", 30); }
 
-    /** Sıradaki ayetin konumu; her değişimde bir ilerler, liste bitmeden aynı ayet gelmez. */
-    static AyetData.Ayet current(Context c) {
-        int n = AyetData.ALL.length;
-        int pos = Math.floorMod(prefs(c).getInt("pos", 0), n);
-        return AyetData.ALL[order()[pos]];
-    }
+    static AyetData.Ayet current(Context c) { return item(mix(c), prefs(c).getInt("pos", 0)); }
 
-    static synchronized void advance(Context c) {
+    static void advance(Context c) { move(c, 1); }
+
+    static synchronized void move(Context c, int d) {
         SharedPreferences p = prefs(c);
-        p.edit().putInt("pos", p.getInt("pos", 0) + 1).commit();
+        p.edit().putInt("pos", p.getInt("pos", 0) + d).commit();
     }
 
     /** Bir sonraki ayete geç ve kilit ekranına yaz. */
@@ -89,7 +110,7 @@ final class Engine {
 
     static void applyNow(Context c) throws IOException {
         Point s = screenSize(c);
-        Bitmap b = Renderer.render(current(c), theme(c), s.x, s.y, Data.now(c));
+        Bitmap b = Renderer.render(current(c), theme(c), s.x, s.y, Data.now(c), top(c) / 1000f, false);
         try {
             WallpaperManager.getInstance(c).setBitmap(b, null, true, WallpaperManager.FLAG_LOCK);
             prefs(c).edit().putLong("rendered", System.currentTimeMillis()).apply();

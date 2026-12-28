@@ -6,6 +6,8 @@ final class AyetData {
 
     static final class Ayet {
         final String topic, text, ref;
+        /** 0 ayet, 1 siyer, 2 sahabe */
+        int kind;
         Ayet(String topic, String text, String ref) { this.topic = topic; this.text = text; this.ref = ref; }
     }
 

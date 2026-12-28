@@ -31,7 +31,7 @@ final class Renderer {
 
     static boolean isLight(int theme) { return theme == 2; }
 
-    static Bitmap render(AyetData.Ayet a, int theme, int w, int h, Data.Now info) {
+    static Bitmap render(AyetData.Ayet a, int theme, int w, int h, Data.Now info, float topFrac, boolean mockClock) {
         int[] t = THEMES[Math.floorMod(theme, THEMES.length)];
         boolean light = isLight(theme);
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -42,11 +42,11 @@ final class Renderer {
         p.setShader(new LinearGradient(0, 0, 0, h, t[0], t[1], Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, w, h, p);
 
-        float cardTop = h * 0.268f;
+        float cardTop = h * topFrac;
         float cardBottom = info != null ? drawInfoCard(cv, w, h, cardTop, t, light, info, true) : cardTop;
-        float regionTop = info != null ? cardBottom + h * 0.022f : h * 0.30f;
+        float regionTop = cardBottom + h * 0.026f;
         float regionBottom = h * 0.865f;
-        float cy = (regionTop + regionBottom) / 2f;
+        float cy = Math.min(h * 0.62f, regionTop + h * 0.17f); // ışığın merkezi
 
         p.setShader(new RadialGradient(w / 2f, cy, w * 0.85f,
                 alpha(t[2], light ? 50 : 38), alpha(t[2], 0), Shader.TileMode.CLAMP));
@@ -55,7 +55,7 @@ final class Renderer {
 
         drawPattern(cv, w, h, cy, t[4], light);
         if (info != null) {
-            float mx = w * 0.055f, r = w * 0.05f;
+            float mx = w * 0.055f, r = w * 0.04f;
             Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
             bg.setColor(light ? 0x78FFFFFF : 0x52000000);
             cv.drawRoundRect(mx, cardTop, w - mx, cardBottom, r, r, bg);
@@ -66,6 +66,8 @@ final class Renderer {
             cv.drawRoundRect(mx, cardTop, w - mx, cardBottom, r, r, br);
             drawInfoCard(cv, w, h, cardTop, t, light, info, false);
         }
+
+        if (mockClock) drawMockClock(cv, w, h, cardTop, t, info);
 
         // Yazı ayarları
         float margin = w * 0.09f;
@@ -89,14 +91,14 @@ final class Renderer {
         ref.setTextSize(w * 0.035f);
         ref.setTextAlign(Paint.Align.CENTER);
 
-        String txt = "\u201C" + innerQuotes(a.text) + "\u201D";
+        String txt = a.kind == 0 ? "\u201C" + innerQuotes(a.text) + "\u201D" : curly(a.text);
         float labelH = -label.ascent() + label.descent();
         float refH = -ref.ascent() + ref.descent();
         float ornH = w * 0.026f;
         float gap = w * 0.034f;
         float deco = labelH + gap + ornH + gap * 1.1f + gap * 1.1f + ornH + gap + refH;
         float budget = regionBottom - regionTop;
-        float size = w * 0.056f;
+        float size = w * 0.058f;
         StaticLayout lay;
         while (true) {
             body.setTextSize(size);
@@ -111,9 +113,10 @@ final class Renderer {
             size *= 0.95f;
         }
 
-        String topic = a.topic.toUpperCase(TR);
-        float total = deco + lay.getHeight();
-        float y = cy - total / 2f;
+        String topic = (a.kind == 1 ? "Siyer · " : a.kind == 2 ? "Sahabe · " : "") + a.topic;
+        topic = topic.toUpperCase(TR);
+        while (label.measureText(topic) > tw && label.getTextSize() > w * 0.018f) label.setTextSize(label.getTextSize() * 0.95f);
+        float y = regionTop;
 
         cv.drawText(topic, w / 2f, y - label.ascent(), label);
         y += labelH + gap;
@@ -135,6 +138,23 @@ final class Renderer {
 
     static final Locale TR = new Locale("tr", "TR");
 
+    /** Düz tırnakları kıvrık çift tırnağa çevirir. */
+    static String curly(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        boolean open = true;
+        for (char ch : s.toCharArray()) {
+            if (ch == '"') { b.append(open ? '\u201C' : '\u201D'); open = !open; }
+            else b.append(ch);
+        }
+        return b.toString();
+    }
+
+    /** Yalnız uygulama içi önizlemede: telefonun kendi saatinin yaklaşık yerini gösterir. */
+    private static void drawMockClock(Canvas cv, int w, int h, float cardTop, int[] t, Data.Now n) {
+        TextPaint c = tp(alpha(t[3], 120), w * 0.13f, "sans-serif-light", Paint.Align.CENTER);
+        cv.drawText(Data.clock(n.now), w / 2f, h * 0.125f, c);
+    }
+
     /** Ayetin içindeki düz tırnakları tek tırnağa çevirir; dıştaki çift tırnakla karışmasın. */
     private static String innerQuotes(String s) {
         StringBuilder b = new StringBuilder(s.length());
@@ -147,87 +167,62 @@ final class Renderer {
     }
 
     /**
-     * Hava durumu + namaz vakitleri kartı. measureOnly=true ise sadece yüksekliği hesaplar.
-     * Kartın alt kenarının y değerini döndürür.
+     * Küçük bilgi kartı: solda hava, sağda vaktin çıkışı, altta 6 vakit.
+     * measureOnly=true ise yalnız alt kenarı hesaplar. Kartın alt kenarının y değerini döndürür.
      */
     private static float drawInfoCard(Canvas cv, int w, int h, float top, int[] t, boolean light,
                                       Data.Now n, boolean measureOnly) {
-        float mx = w * 0.055f;
-        float left = mx, right = w - mx;
-        float pad = w * 0.042f;
-        float inL = left + pad, inR = right - pad;
+        float mx = w * 0.055f, padX = w * 0.036f, padY = w * 0.026f;
+        float inL = mx + padX, inR = w - mx - padX;
 
-        TextPaint big = tp(t[3], w * 0.082f, "sans-serif-light", Paint.Align.LEFT);
-        TextPaint small = tp(alpha(t[3], 215), w * 0.035f, "sans-serif", Paint.Align.LEFT);
-        TextPaint tiny = tp(alpha(t[3], 170), w * 0.030f, "sans-serif", Paint.Align.LEFT);
-        TextPaint goldLbl = tp(t[2], w * 0.030f, "sans-serif-medium", Paint.Align.CENTER);
-        goldLbl.setLetterSpacing(0.2f);
-        TextPaint line = tp(t[3], w * 0.046f, "sans-serif", Paint.Align.CENTER);
-        TextPaint colName = tp(alpha(t[3], 175), w * 0.028f, "sans-serif", Paint.Align.CENTER);
-        TextPaint colTime = tp(t[3], w * 0.040f, "sans-serif-medium", Paint.Align.CENTER);
+        TextPaint deg = tp(t[3], w * 0.052f, "sans-serif-light", Paint.Align.LEFT);
+        TextPaint l1 = tp(alpha(t[3], 225), w * 0.030f, "sans-serif", Paint.Align.LEFT);
+        TextPaint l2 = tp(alpha(t[3], 175), w * 0.0255f, "sans-serif", Paint.Align.LEFT);
+        TextPaint r1 = tp(t[2], w * 0.032f, "sans-serif-medium", Paint.Align.RIGHT);
+        TextPaint r2 = tp(alpha(t[3], 175), w * 0.0255f, "sans-serif", Paint.Align.RIGHT);
+        TextPaint colName = tp(alpha(t[3], 175), w * 0.0235f, "sans-serif", Paint.Align.CENTER);
+        TextPaint colTime = tp(t[3], w * 0.031f, "sans-serif-medium", Paint.Align.CENTER);
 
-        float y = top + pad;
-
-        // --- 1. satır: hava durumu ---
-        float rowA = w * 0.092f;
+        float y = top + padY;
+        float rowA = w * 0.072f;
         if (!measureOnly) {
+            float mid = y + rowA / 2f, up = mid - w * 0.005f, low = mid - l2.ascent() + w * 0.003f;
+
+            // sağ: içinde bulunulan vakit ve çıkışı
+            long rem = n.end - n.now;
+            String head = !n.prayer ? "Öğle" : n.idx == 0 ? "Sabah" : Data.NAMES[n.idx];
+            head += n.prayer ? " çıkışına " + Data.left(rem) : " vaktine " + Data.left(rem);
+            cv.drawText(head, inR, up, r1);
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            boolean friday = cal.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.FRIDAY;
+            String sub = friday ? "Hayırlı cumalar" : n.today.hijri;
+            if (sub.isEmpty()) sub = new java.text.SimpleDateFormat("d MMMM EEEE", TR).format(n.now);
+            cv.drawText(fit(Data.clock(n.end) + "  ·  " + sub, r2, (inR - inL) * 0.56f), inR, low, r2);
+
+            // sol: hava durumu
             Data.Weather wt = n.weather;
-            float midA = y + rowA / 2f;
             float x = inL;
             if (wt != null) {
-                drawWeatherIcon(cv, x + rowA * 0.5f, midA, rowA * 0.92f, Data.weatherKind(wt.code), wt.day, t[2], t[3]);
-                x += rowA + w * 0.02f;
-                String deg = wt.temp + "°";
-                cv.drawText(deg, x, midA - (big.ascent() + big.descent()) / 2f, big);
-                x += big.measureText(deg) + w * 0.03f;
-                String desc = Data.weatherText(wt.code);
-                String hl = "↑" + wt.max + "°  ↓" + wt.min + "°" + (wt.rain >= 20 ? "   ☂ %" + wt.rain : "");
-                cv.drawText(desc, x, midA - w * 0.006f, small);
-                cv.drawText(hl, x, midA - tiny.ascent() + w * 0.004f, tiny);
+                float limit = inR - Math.max(r1.measureText(head), (inR - inL) * 0.40f) - w * 0.02f;
+                drawWeatherIcon(cv, x + rowA * 0.45f, mid, rowA * 0.92f, Data.weatherKind(wt.code), wt.day, t[2], t[3]);
+                x += rowA * 0.95f + w * 0.012f;
+                String d = wt.temp + "°";
+                cv.drawText(d, x, mid - (deg.ascent() + deg.descent()) / 2f, deg);
+                x += deg.measureText(d) + w * 0.018f;
+                cv.drawText(fit(Data.weatherText(wt.code), l1, limit - x), x, up, l1);
+                String hl = "↑" + wt.max + "°  ↓" + wt.min + "°" + (wt.rain >= 20 ? "  ☂%" + wt.rain : "");
+                cv.drawText(fit(hl, l2, limit - x), x, low, l2);
             } else {
-                cv.drawText("Hava durumu bekleniyor…", x, midA - (small.ascent() + small.descent()) / 2f, small);
+                cv.drawText(Data.CITY, x, mid - (l1.ascent() + l1.descent()) / 2f, l1);
             }
-            TextPaint city = tp(t[2], w * 0.031f, "sans-serif-medium", Paint.Align.RIGHT);
-            city.setLetterSpacing(0.18f);
-            cv.drawText(Data.CITY.toUpperCase(TR), inR, midA - w * 0.006f, city);
-            TextPaint hij = tp(alpha(t[3], 160), w * 0.027f, "sans-serif", Paint.Align.RIGHT);
-            String hijri = n.today.hijri;
-            if (hijri.isEmpty()) hijri = new java.text.SimpleDateFormat("d MMMM EEEE", TR).format(n.now);
-            cv.drawText(fit(hijri, hij, w * 0.30f), inR, midA - hij.ascent() + w * 0.004f, hij);
         }
-        y += rowA + w * 0.03f;
+        y += rowA + w * 0.016f;
 
-        // ayraç
-        if (!measureOnly) {
-            Paint d = new Paint(Paint.ANTI_ALIAS_FLAG);
-            d.setColor(alpha(t[2], 90));
-            d.setStrokeWidth(Math.max(1f, w * 0.0015f));
-            cv.drawLine(inL, y, inR, y, d);
-        }
-        y += w * 0.032f;
-
-        // --- 2. satır: şu anki vakit ve çıkışı ---
-        long rem = n.end - n.now;
-        boolean soon = n.prayer && rem <= 30 * 60_000L;
-        String lbl = Data.vakitLabel(n.idx).toUpperCase(TR);
-        String msg = n.prayer
-                ? "Çıkmasına " + Data.left(rem) + "  ·  " + Data.clock(n.end)
-                : "Öğle vaktine " + Data.left(rem) + "  ·  " + Data.clock(n.end);
-        float lblH = -goldLbl.ascent() + goldLbl.descent();
-        if (!measureOnly) {
-            cv.drawText(lbl, w / 2f, y - goldLbl.ascent(), goldLbl);
-            line.setColor(soon ? t[2] : t[3]);
-            if (soon) line.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            cv.drawText(msg, w / 2f, y + lblH + w * 0.012f - line.ascent(), line);
-        }
-        y += lblH + w * 0.012f + (-line.ascent() + line.descent()) + w * 0.034f;
-
-        // --- 3. satır: 6 vakit ---
         float colW = (inR - inL) / 6f;
         float nameH = -colName.ascent() + colName.descent();
         float timeH = -colTime.ascent() + colTime.descent();
-        float pillPad = w * 0.012f;
-        float rowC = pillPad + nameH + w * 0.006f + timeH + pillPad;
+        float pp = w * 0.006f;
+        float rowC = pp + nameH + timeH + pp;
         if (!measureOnly) {
             for (int i = 0; i < 6; i++) {
                 float cx = inL + colW * (i + 0.5f);
@@ -235,27 +230,22 @@ final class Renderer {
                 if (cur) {
                     Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
                     pill.setColor(t[2]);
-                    float r = w * 0.022f;
-                    cv.drawRoundRect(cx - colW * 0.47f, y, cx + colW * 0.47f, y + rowC, r, r, pill);
+                    float r = w * 0.018f;
+                    cv.drawRoundRect(cx - colW * 0.44f, y, cx + colW * 0.44f, y + rowC, r, r, pill);
                 }
-                colName.setColor(cur ? alpha(t[0], 220) : alpha(t[3], 165));
+                colName.setColor(cur ? alpha(t[0], 230) : alpha(t[3], 175));
                 colTime.setColor(cur ? t[0] : t[3]);
-                cv.drawText(Data.NAMES[i], cx, y + pillPad - colName.ascent(), colName);
-                cv.drawText(Data.clockMin(n.today.min[i]), cx, y + pillPad + nameH + w * 0.006f - colTime.ascent(), colTime);
+                cv.drawText(Data.NAMES[i], cx, y + pp - colName.ascent(), colName);
+                cv.drawText(Data.clockMin(n.today.min[i]), cx, y + pp + nameH - colTime.ascent(), colTime);
             }
         }
         y += rowC;
         if (n.today.approx) {
-            y += w * 0.012f;
-            if (!measureOnly) {
-                TextPaint ap = tp(alpha(t[3], 140), w * 0.022f, "sans-serif", Paint.Align.CENTER);
-                cv.drawText("Vakitler yaklaşık · Diyanet verisi için internet gerekli", w / 2f, y - ap.ascent(), ap);
-            }
-            y += w * 0.03f;
+            TextPaint ap = tp(alpha(t[3], 150), w * 0.021f, "sans-serif", Paint.Align.CENTER);
+            if (!measureOnly) cv.drawText("Vakitler yaklaşık · Diyanet verisi için internet gerekli", w / 2f, y + w * 0.008f - ap.ascent(), ap);
+            y += w * 0.032f;
         }
-        y += pad;
-
-        return y;
+        return y + padY;
     }
 
     private static TextPaint tp(int color, float size, String family, Paint.Align al) {

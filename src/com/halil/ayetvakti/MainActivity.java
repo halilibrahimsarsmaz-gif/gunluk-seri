@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private float dp;
     private ScrollView scroll;
     private ImageView preview;
-    private TextView title, subtitle, status, mainBtn, nextBtn, modeBtn, keepBtn, notifyBtn, batteryBtn, themeLabel, note;
+    private TextView title, subtitle, status, mainBtn, prevBtn, shareBtn, nextBtn, mixBtn, upBtn, downBtn, posLabel, modeBtn, keepBtn, notifyBtn, batteryBtn, themeLabel, note;
     private LinearLayout chips;
     private int previewSeq = 0;
 
@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         root.addView(title);
 
-        subtitle = text("Kilit ekranında güzel ahlak üzerine ayetler,\nBursa namaz vakitleri ve hava durumu.", 15, false);
+        subtitle = text("Kilit ekranında ayet, siyer ve sahabe hayatı,\nBursa namaz vakitleri ve hava durumu.", 15, false);
         subtitle.setPadding(0, px(6), 0, px(22));
         root.addView(subtitle);
 
@@ -111,10 +111,22 @@ public class MainActivity extends Activity {
         mainBtn.setOnClickListener(v -> toggle());
         root.addView(mainBtn, btnLp(0));
 
-        nextBtn = button();
-        nextBtn.setText("Başka bir ayet göster");
-        nextBtn.setOnClickListener(v -> next());
-        root.addView(nextBtn, btnLp(10));
+        prevBtn = small("‹ Önceki", v -> step(-1));
+        shareBtn = small("Paylaş", v -> share());
+        nextBtn = small("Sonraki ›", v -> step(1));
+        root.addView(row(prevBtn, shareBtn, nextBtn), btnLp(10));
+
+        posLabel = text("Yazının yeri: saatin hemen altına gelsin", 13, false);
+        posLabel.setPadding(0, px(18), 0, px(2));
+        root.addView(posLabel);
+        upBtn = small("▲ Yukarı", v -> shift(-Engine.TOP_STEP));
+        downBtn = small("▼ Aşağı", v -> shift(Engine.TOP_STEP));
+        root.addView(row(upBtn, downBtn), btnLp(6));
+
+        mixBtn = button();
+        mixBtn.setTextSize(14);
+        mixBtn.setOnClickListener(v -> cycleMix());
+        root.addView(mixBtn, btnLp(18));
 
         modeBtn = button();
         modeBtn.setTextSize(14);
@@ -156,13 +168,14 @@ public class MainActivity extends Activity {
         batteryBtn.setOnClickListener(v -> askBattery());
         root.addView(batteryBtn, btnLp(28));
 
-        note = text("Ayet yalnızca kilit ekranı duvar kâğıdına yazılır; ana ekranınız değişmez. "
-                + "Ekran kapandığında sıradaki ayet hazırlanır, ekranı açtığınızda o karşılar. "
-                + "Toplam " + AyetData.ALL.length + " ayet var; hepsi bitmeden aynısı tekrar gelmez.\n\n"
+        note = text("Yazılar yalnızca kilit ekranı duvar kâğıdına yazılır; ana ekranınız değişmez. "
+                + "Toplam " + AyetData.ALL.length + " ayet, " + SiyerData.SIYER.length + " siyer ve "
+                + SiyerData.SAHABE.length + " sahabe bilgisi var; bir liste bitmeden aynısı tekrar gelmez.\n\n"
+                + "Önizlemedeki soluk saat yalnızca örnektir. Telefonun saatini küçültmek için kilit ekranına basılı tutun, saate dokunup boyutunu küçültün.\n\n"
                 + "Namaz vakitleri Diyanet'in Bursa (merkez) vakitleridir; ayda bir internetten alınır. "
                 + "Hava durumu saatte bir yenilenir (Open-Meteo).\n\n"
                 + "Samsung'da: Ayarlar › Kilit ekranı'nda \"Dinamik kilit ekranı\" veya \"Kilit ekranı duvar kâğıdı servisleri\" açıksa kapatın; yoksa ayetin üstüne yazabilir.\n\n"
-                + "Mealler anlam aktarımıdır; bazı ayetlerin yalnızca bir bölümü verilmiştir.", 12.5f, false);
+                + "Mealler ve tırnak içindeki sözler anlam aktarımıdır; bazı ayetlerin yalnızca bir bölümü verilmiştir.", 12.5f, false);
         note.setPadding(px(6), px(22), px(6), 0);
         note.setLineSpacing(0, 1.15f);
         root.addView(note);
@@ -193,10 +206,10 @@ public class MainActivity extends Activity {
 
         if (active) {
             if (Engine.onScreen(this)) {
-                status.setText("● Açık  ·  ekranı her açışınızda yeni ayet");
+                status.setText("● Açık  ·  ekranı her açışınızda yeni yazı");
             } else {
                 String at = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(Engine.nextHour()));
-                status.setText("● Açık  ·  sıradaki ayet " + at + "'de");
+                status.setText("● Açık  ·  sıradaki yazı " + at + "'de");
             }
             mainBtn.setText("Durdur");
             styleSecondary(mainBtn, t);
@@ -205,7 +218,10 @@ public class MainActivity extends Activity {
             mainBtn.setText("Kilit ekranına uygula ve başlat");
             stylePrimary(mainBtn, t);
         }
-        styleSecondary(nextBtn, t);
+        for (TextView b : new TextView[]{prevBtn, shareBtn, nextBtn, upBtn, downBtn, mixBtn}) styleSecondary(b, t);
+        posLabel.setTextColor(Renderer.alpha(t[3], 190));
+        int mix = Engine.mix(this);
+        mixBtn.setText("İçerik: " + (mix == 0 ? "ayet, siyer ve sahabe" : mix == 1 ? "yalnız ayet" : "yalnız siyer ve sahabe") + "  (dokun: değiştir)");
         styleSecondary(modeBtn, t);
         styleSecondary(keepBtn, t);
         styleSecondary(notifyBtn, t);
@@ -238,8 +254,9 @@ public class MainActivity extends Activity {
         final AyetData.Ayet a = Engine.current(this);
         final int th = Engine.theme(this);
         final Point s = Engine.screenSize(this);
+        final float top = Engine.top(this) / 1000f;
         new Thread(() -> {
-            final Bitmap bmp = Renderer.render(a, th, s.x / 2, s.y / 2, Data.now(getApplicationContext()));
+            final Bitmap bmp = Renderer.render(a, th, s.x / 2, s.y / 2, Data.now(getApplicationContext()), top, true);
             ui.post(() -> {
                 if (seq == previewSeq) preview.setImageBitmap(bmp);
             });
@@ -251,20 +268,53 @@ public class MainActivity extends Activity {
             Engine.prefs(this).edit().putBoolean("active", false).apply();
             Engine.cancel(this);
             Engine.syncService(this);
-            toast("Durduruldu. Kilit ekranındaki son ayet yerinde kalır.");
+            toast("Durduruldu. Kilit ekranındaki son yazı yerinde kalır.");
             refresh();
         } else {
             Engine.prefs(this).edit().putBoolean("active", true).apply();
             Engine.syncService(this);
-            applyInBackground("Kilit ekranı güncellendi. Ekranı kapatıp açınca yeni ayet gelecek.");
+            applyInBackground("Kilit ekranı güncellendi. Ekranı kapatıp açınca yeni yazı gelecek.");
             refresh();
         }
     }
 
-    private void next() {
-        Engine.advance(this);
+    private void step(int d) {
+        Engine.move(this, d);
         refresh();
-        if (Engine.isActive(this)) applyInBackground("Kilit ekranı güncellendi.");
+        applySoon();
+    }
+
+    private void shift(int d) {
+        int v = Math.max(Engine.TOP_MIN, Math.min(Engine.TOP_MAX, Engine.top(this) + d));
+        Engine.prefs(this).edit().putInt("top", v).apply();
+        refresh();
+        applySoon();
+    }
+
+    private void cycleMix() {
+        Engine.prefs(this).edit().putInt("mix", (Engine.mix(this) + 1) % 3).apply();
+        refresh();
+        applySoon();
+    }
+
+    private void share() {
+        AyetData.Ayet a = Engine.current(this);
+        String body = (a.kind == 0 ? "\u201C" + a.text + "\u201D" : a.text) + "\n\n" + a.ref;
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body);
+        startActivity(Intent.createChooser(i, "Paylaş"));
+    }
+
+    /** Art arda dokunuşlarda duvar kâğıdını tek seferde günceller. */
+    private final Runnable applyTask = () -> {
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            try { Engine.applyNow(app); } catch (Throwable ignored) {}
+        }).start();
+    };
+
+    private void applySoon() {
+        ui.removeCallbacks(applyTask);
+        if (Engine.isActive(this)) ui.postDelayed(applyTask, 700);
     }
 
     private void cycleKeep() {
@@ -289,7 +339,7 @@ public class MainActivity extends Activity {
         Engine.prefs(this).edit().putBoolean("onScreen", on).apply();
         Engine.syncService(this);
         refresh();
-        toast(on ? "Ekranı her açışınızda yeni ayet gelecek." : "Ayet sadece saat başı değişecek.");
+        toast(on ? "Ekranı her açışınızda yeni yazı gelecek." : "Yazı sadece saat başı değişecek.");
     }
 
     private void setThemeIdx(int i) {
@@ -349,6 +399,26 @@ public class MainActivity extends Activity {
         b.setClickable(true);
         b.setFocusable(true);
         return b;
+    }
+
+    private TextView small(String s, View.OnClickListener l) {
+        TextView b = button();
+        b.setText(s);
+        b.setTextSize(15);
+        b.setPadding(px(6), px(13), px(6), px(13));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private LinearLayout row(View... vs) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < vs.length; i++) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i > 0) p.leftMargin = px(8);
+            r.addView(vs[i], p);
+        }
+        return r;
     }
 
     private LinearLayout.LayoutParams btnLp(int topDp) {
